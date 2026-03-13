@@ -16,10 +16,15 @@ def mask_input_ids(
         }
     input_ids = input_ids.clone()
     n_tokens = input_ids.size(0)
-    num_to_mask = math.ceil(mask_percentage * n_tokens)
 
     # Randomly select positions
-    selected_indices = torch.randperm(n_tokens)[:num_to_mask]
+    valid_indices = torch.nonzero(input_ids != 0, as_tuple=False).squeeze()
+    num_to_mask = math.ceil(mask_percentage * valid_indices.size(0))
+
+    selected_indices = valid_indices[
+        torch.randperm(valid_indices.size(0))[:num_to_mask]
+    ]
+    # selected_indices = torch.randperm(n_tokens)[:num_to_mask]
 
     # 80% mask, 10% random, 10% unchanged
     n_mask = int(0.8 * num_to_mask)

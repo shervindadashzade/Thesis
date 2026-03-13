@@ -1,0 +1,289 @@
+from torch.utils.data import Dataset, Sampler, DataLoader
+import torch
+from prototypes.bulkrna_bert_deconfounding.modules import mask_input_ids
+import numpy as np
+import lightning as L
+
+
+class RNASeqDataset(Dataset):
+    def __init__(self, dataset_path: str, mask_percentage=0.15, mask_token_id=65):
+        self.dataset_path = dataset_path
+        self.mask_percentage = mask_percentage
+        self.mask_token_id = mask_token_id
+        dataset = torch.load(dataset_path, weights_only=False)
+        self.input_ids = dataset["input_ids"]
+        self.dataset_labels = dataset["dataset_labels"]
+        self.identifiers = dataset["identifiers"]
+        self.masked_indices = None
+        if "masked_indices" in dataset:
+            self.masked_indices = dataset["masked_indices"]
+
+    def __len__(self):
+        return self.input_ids.shape[0]
+
+    def __getitem__(self, idx):
+        input_ids = self.input_ids[idx].long()
+        dataset_label = self.dataset_labels[idx]
+        identifier = self.identifiers[idx]
+        if self.masked_indices is None:
+            out = mask_input_ids(
+                input_ids,
+                mask_percentage=self.mask_percentage,
+                mask_token_id=self.mask_token_id,
+            )
+        else:
+            masked_indices = self.masked_indices[idx]
+            input_ids = input_ids.clone()
+            labels = torch.full_like(input_ids, fill_value=-100)
+            labels[masked_indices] = input_ids[masked_indices]
+            input_ids[masked_indices] = self.mask_token_id
+            out = {"input_ids": input_ids, "labels": labels}
+
+        out["dataset_labels"] = dataset_label
+        out["identifiers"] = identifier
+        return out
+
+    def __repr__(self) -> str:
+        return f"RNASeqDataset loaded: {self.dataset_path}"
+
+
+class RNASeqCNVDataset(Dataset):
+    def __init__(
+        self,
+        dataset_path: str,
+        mask_percentage=0.15,
+        rna_mask_token_id=65,
+        cnv_mask_token_id=5,
+    ):
+        self.dataset_path = dataset_path
+        self.mask_percentage = mask_percentage
+        self.rna_mask_token_id = rna_mask_token_id
+        self.cnv_mask_token_id = cnv_mask_token_id
+        dataset = torch.load(dataset_path, weights_only=False)
+        self.rna_input_ids = dataset["rna_input_ids"]
+        self.cnv_input_ids = dataset["cnv_input_ids"]
+        self.dataset_labels = dataset["dataset_labels"]
+        self.identifiers = dataset["identifiers"]
+        self.rna_masked_indices = None
+        self.cnv_masked_indices = None
+        if "rna_masked_indices" in dataset:
+            self.rna_masked_indices = dataset["rna_masked_indices"]
+            self.cnv_masked_indices = dataset["cnv_masked_indices"]
+
+    def __len__(self):
+        return self.rna_input_ids.shape[0]
+
+    def __getitem__(self, idx):
+        rna_input_ids = self.rna_input_ids[idx].long()
+        cnv_input_ids = self.cnv_input_ids[idx].long()
+        dataset_label = self.dataset_labels[idx]
+        identifier = self.identifiers[idx]
+        out = {}
+        if self.rna_masked_indices is None:
+            rna_out = mask_input_ids(
+                rna_input_ids,
+                mask_percentage=self.mask_percentage,
+                mask_token_id=self.rna_mask_token_id,
+            )
+            cnv_out = mask_input_ids(
+                cnv_input_ids,
+                mask_percentage=self.mask_percentage,
+                mask_token_id=self.cnv_mask_token_id,
+                max_bin_id=4,
+                do_not_use_zeros=False,
+            )
+            out["rna_input_ids"] = rna_out["input_ids"]
+            out["rna_labels"] = rna_out["labels"]
+
+            out["cnv_input_ids"] = cnv_out["input_ids"]
+            out["cnv_labels"] = cnv_out["labels"]
+        else:
+            rna_masked_indices = self.rna_masked_indices[idx]
+            cnv_masked_indices = self.cnv_masked_indices[idx]
+            rna_input_ids = rna_input_ids.clone()
+            cnv_input_ids = cnv_input_ids.clone()
+            rna_labels = torch.full_like(rna_input_ids, fill_value=-100)
+            cnv_labels = torch.full_like(cnv_input_ids, fill_value=-100)
+            rna_labels[rna_masked_indices] = rna_input_ids[rna_masked_indices]
+            cnv_labels[cnv_masked_indices] = cnv_input_ids[cnv_masked_indices]
+            rna_input_ids[rna_masked_indices] = self.rna_mask_token_id
+            cnv_input_ids[cnv_masked_indices] = self.cnv_mask_token_id
+            out = {
+                "rna_input_ids": rna_input_ids,
+                "rna_labels": rna_labels,
+                "cnv_input_ids": cnv_input_ids,
+                "cnv_labels": cnv_labels,
+            }
+
+        out["dataset_labels"] = dataset_label
+        out["identifiers"] = identifier
+        return out
+
+    def __repr__(self) -> str:
+        return f"RNASeqDataset loaded: {self.dataset_path}"
+
+
+class CyclingBalancedBatchSampler(Sampler):
+    def __init__(self, dataset_labels, batch_size):
+        self.dataset_labels = dataset_labels
+        self.batch_size = batch_size
+
+        assert batch_size % 2 == 0
+
+        self.half_batch = self.batch_size // 2
+
+        self.tcga_indices = torch.where(self.dataset_labels == 0)[0]
+        self.ccle_indices = torch.where(self.dataset_labels == 1)[0]
+
+        self.ccle_pointer = 0
+
+        self._shufle_ccle()
+
+    def _shufle_ccle(self):
+        self.ccle_perm = self.ccle_indices[torch.randperm(len(self.ccle_indices))]
+        self.ccle_pointer = 0
+
+    def __iter__(self):
+        tcga_perm = self.tcga_indices[torch.randperm(len(self.tcga_indices))]
+
+        num_batches = len(tcga_perm) // self.half_batch
+
+        for i in range(num_batches):
+            tcga_batch = tcga_perm[i * self.half_batch : (i + 1) * self.half_batch]
+
+            if self.ccle_pointer + self.half_batch > len(self.ccle_perm):
+                self._shufle_ccle()
+
+            ccle_batch = self.ccle_perm[
+                self.ccle_pointer : self.ccle_pointer + self.half_batch
+            ]
+
+            self.ccle_pointer += self.half_batch
+
+            batch = torch.cat([tcga_batch, ccle_batch])
+            batch = batch[torch.randperm(len(batch))]
+
+            yield batch
+
+    def __len__(self):
+        return len(self.tcga_indices) // self.half_batch
+
+
+class RNASeqDataModule(L.LightningDataModule):
+    def __init__(self, train_path, val_path, test_path, batch_size=64, num_workers=4):
+        super().__init__()
+        self.train_path = train_path
+        self.val_path = val_path
+        self.test_path = test_path
+        self.batch_size = batch_size
+        self.num_workers = num_workers
+
+    def setup(self, stage=None):
+        self.train_dataset = RNASeqDataset(self.train_path)
+        self.val_dataset = RNASeqDataset(self.val_path)
+        self.test_dataset = RNASeqDataset(self.test_path)
+        self.sampler = CyclingBalancedBatchSampler(
+            self.train_dataset.dataset_labels, batch_size=self.batch_size
+        )
+
+    def train_dataloader(self):
+        return DataLoader(
+            self.train_dataset,
+            batch_sampler=self.sampler,
+            num_workers=self.num_workers,
+            pin_memory=True,
+        )
+
+    def val_dataloader(self):
+        return DataLoader(
+            self.val_dataset,
+            batch_size=self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+            pin_memory=True,
+        )
+
+    def test_dataloader(self):
+        return DataLoader(
+            self.test_dataset,
+            batch_size=self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+            pin_memory=True,
+        )
+
+    def state_dict(self):
+        if self.sampler:
+            return {
+                "ccle_pointer": self.sampler.ccle_pointer,
+                "ccle_perm": self.sampler.ccle_perm,
+            }
+        else:
+            return {}
+
+    def load_state_dict(self, state_dict):
+        if not self.sampler:
+            self.setup()
+        if state_dict:
+            self.sampler.ccle_pointer = state_dict["ccle_pointer"]
+            self.sampler.ccle_perm = state_dict["ccle_perm"]
+
+
+class RNASeqCNVDataModule(L.LightningDataModule):
+    def __init__(self, train_path, val_path, test_path, batch_size=64, num_workers=4):
+        super().__init__()
+        self.train_path = train_path
+        self.val_path = val_path
+        self.test_path = test_path
+        self.batch_size = batch_size
+        self.num_workers = num_workers
+
+    def setup(self, stage=None):
+        self.train_dataset = RNASeqCNVDataset(self.train_path)
+        self.val_dataset = RNASeqCNVDataset(self.val_path)
+        self.test_dataset = RNASeqCNVDataset(self.test_path)
+        self.sampler = CyclingBalancedBatchSampler(
+            self.train_dataset.dataset_labels, batch_size=self.batch_size
+        )
+
+    def train_dataloader(self):
+        return DataLoader(
+            self.train_dataset,
+            batch_sampler=self.sampler,
+            num_workers=self.num_workers,
+            pin_memory=True,
+        )
+
+    def val_dataloader(self):
+        return DataLoader(
+            self.val_dataset,
+            batch_size=self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+            pin_memory=True,
+        )
+
+    def test_dataloader(self):
+        return DataLoader(
+            self.test_dataset,
+            batch_size=self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+            pin_memory=True,
+        )
+
+    def state_dict(self):
+        if self.sampler:
+            return {
+                "ccle_pointer": self.sampler.ccle_pointer,
+                "ccle_perm": self.sampler.ccle_perm,
+            }
+        else:
+            return {}
+
+    def load_state_dict(self, state_dict):
+        if not self.sampler:
+            self.setup()
+        if state_dict:
+            self.sampler.ccle_pointer = state_dict["ccle_pointer"]
+            self.sampler.ccle_perm = state_dict["ccle_perm"]
