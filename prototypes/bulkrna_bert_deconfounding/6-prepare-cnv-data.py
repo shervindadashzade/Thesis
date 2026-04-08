@@ -116,6 +116,7 @@ for gene_idx, gene_id in tqdm(
 
 cnv_dataframe = pd.DataFrame(cnv_data, columns=reference_gene_ids)
 
+cnv_dataframe.insert(0, "model_id", cnv_df["ModelID"])
 model_info = pd.read_csv("storage/CCLE/Model.csv")
 
 identifiers = cnv_dataframe["model_id"].map(
@@ -124,10 +125,7 @@ identifiers = cnv_dataframe["model_id"].map(
     else None
 )
 
-cnv_dataframe.insert(0, "model_id", cnv_df["ModelID"])
-cnv_dataframe.insert(1, "sanger_id", identifiers)
-cnv_dataframe.insert(2, "is_default", cnv_df["IsDefaultEntryForModel"])
-
+cnv_dataframe.insert(1, "identifier", identifiers)
 
 cnv_dataframe
 
@@ -201,12 +199,9 @@ cnv_gene_level = (
 # creating cnv_data again
 cnv_data = cnv_gene_level.pivot(
     index="model_id", columns="ensembl_gene_id", values="cn_numeric"
-).reindex(index=model_ids, columns=reference_gene_ids)
-
-cnv_data = cnv_data.reset_index()
-cnv_data = cnv_data.fillna(3)
-
-cnv_data.to_csv(
-    "prototypes/bulkrna_bert_deconfounding/data/GDSC/cnv_bulkrna_bert_data.csv",
-    index=False,
 )
+
+cnv_data = cnv_data.reindex(index=model_ids, columns=reference_gene_ids)
+
+
+cnv_data.to_csv("prototypes/bulkrna_bert_deconfounding/data/GDSC/cnv_bulkrna_bert_data.csv", index=False)

@@ -1,6 +1,6 @@
 from torch.utils.data import Dataset, Sampler, DataLoader
 import torch
-from prototypes.bulkrna_bert_deconfounding.modules import mask_input_ids
+from prototypes.bulkrna_bert_deconfounding.modules.utils import mask_input_ids
 import numpy as np
 import lightning as L
 
