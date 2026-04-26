@@ -115,7 +115,7 @@ class RNASeqCNVDataset(Dataset):
                 "cnv_labels": cnv_labels,
             }
 
-        out["dataset_labels"] = dataset_label
+        out["dataset_labels"] = dataset_label.reshape(1)
         out["identifiers"] = identifier
         return out
 
@@ -242,6 +242,66 @@ class RNASeqCNVDataModule(L.LightningDataModule):
         self.train_dataset = RNASeqCNVDataset(self.train_path)
         self.val_dataset = RNASeqCNVDataset(self.val_path)
         self.test_dataset = RNASeqCNVDataset(self.test_path)
+        self.sampler = CyclingBalancedBatchSampler(
+            self.train_dataset.dataset_labels, batch_size=self.batch_size
+        )
+
+    def train_dataloader(self):
+        return DataLoader(
+            self.train_dataset,
+            batch_sampler=self.sampler,
+            num_workers=self.num_workers,
+            pin_memory=True,
+        )
+
+    def val_dataloader(self):
+        return DataLoader(
+            self.val_dataset,
+            batch_size=self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+            pin_memory=True,
+        )
+
+    def test_dataloader(self):
+        return DataLoader(
+            self.test_dataset,
+            batch_size=self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+            pin_memory=True,
+        )
+
+    def state_dict(self):
+        if self.sampler:
+            return {
+                "ccle_pointer": self.sampler.ccle_pointer,
+                "ccle_perm": self.sampler.ccle_perm,
+            }
+        else:
+            return {}
+
+    def load_state_dict(self, state_dict):
+        if not self.sampler:
+            self.setup()
+        if state_dict:
+            self.sampler.ccle_pointer = state_dict["ccle_pointer"]
+            self.sampler.ccle_perm = state_dict["ccle_perm"]
+
+
+class RNASeqCNVDeconfoundingDataModule(L.LightningDataModule):
+    def __init__(self, train_path, val_path, test_path, batch_size=64, num_workers=4):
+        super().__init__()
+        self.train_path = train_path
+        self.val_path = val_path
+        self.test_path = test_path
+        self.batch_size = batch_size
+        self.num_workers = num_workers
+
+    def setup(self, stage=None):
+        self.train_dataset = RNASeqCNVDataset(self.train_path, mask_percentage=0)
+        self.val_dataset = RNASeqCNVDataset(self.val_path, mask_percentage=0)
+        self.test_dataset = RNASeqCNVDataset(self.test_path, mask_percentage=0)
         self.sampler = CyclingBalancedBatchSampler(
             self.train_dataset.dataset_labels, batch_size=self.batch_size
         )

@@ -6,7 +6,14 @@ from prototypes.bulkrna_bert_deconfounding.modules.bulkrna_cnv_model import (
     BulkRNACNVBertConfig,
     BulkRNACNVBert,
 )
+from prototypes.bulkrna_bert_deconfounding.modules.cross_attention import (
+    CrossAttentionBlock,
+)
+from prototypes.bulkrna_bert_deconfounding.modules.bulkrna_cnv_deconfounding_model import (
+    BulkRNACNVBertDeconfoundingBase,
+)
 from torchmetrics import MetricCollection, F1Score, Accuracy, Precision, Recall
+from torchmetrics.classification import BinaryAUROC
 import lightning as L
 import torch.nn.functional as F
 import torch
@@ -442,3 +449,118 @@ class BulkRNACNVBertModel(L.LightningModule):
         torch.save(all_embeddings, "test_embeddings.pt")
 
         self.embeddings.clear()
+
+    def predict_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+
+        out = self.forward(rna_input_ids, cnv_input_ids)
+
+        rna_logits = out["rna_logits"]
+        cnv_logits = out["cnv_logits"]
+
+        embeddings = out["embeddings_4"].mean(dim=1)
+
+        rna_preds = rna_logits.argmax(dim=-1)
+        cnv_preds = cnv_logits.argmax(dim=-1)
+
+        return {
+            "rna_preds": rna_preds,
+            "cnv_preds": cnv_preds,
+            "embeddings": embeddings,
+        }
+
+
+class BulkRNACNVBertDeconfoundingModel(L.LightningModule):
+    def __init__(
+        self, repo_name="InstaDeepAI/BulkRNABert", lr=1e-4, backbone_checkpoint=None
+    ):
+        super().__init__()
+
+        self.repo_name = repo_name
+        self.lr = lr
+        self.model = BulkRNACNVBertDeconfoundingBase(repo_name)
+        if backbone_checkpoint is not None:
+            self.model.load_backbone_from_checkpoint(backbone_checkpoint)
+            print(f"loaded backbone weights from checkpoint: {backbone_checkpoint}")
+
+        self.val_auc_shared = BinaryAUROC()
+        self.val_auc_private = BinaryAUROC()
+
+    def forward(self, rna_input_ids, cnv_input_ids):
+        return self.model(rna_input_ids, cnv_input_ids)
+
+    def configure_optimizers(self):
+        return torch.optim.Adam(self.model.parameters(), lr=self.lr)
+
+    def training_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+        dataset_labels = batch["dataset_labels"]
+
+        out = self.model(rna_input_ids, cnv_input_ids)
+
+        ortho_loss = self.model.loss_orthogonality(out)
+        recon_loss = self.model.reconstruction_loss(out)
+        domain_loss = self.model.domain_classification_loss(out, dataset_labels)
+
+        loss = (
+            ortho_loss
+            + recon_loss
+            + domain_loss["loss_shared"]
+            + domain_loss["loss_private"]
+        )
+
+        self.log("train_ortho_loss", ortho_loss, prog_bar=True)
+        self.log("train_recon_loss", recon_loss, prog_bar=True)
+        self.log("train_shared_domain_loss", domain_loss["loss_shared"], prog_bar=True)
+        self.log(
+            "train_private_domain_loss", domain_loss["loss_private"], prog_bar=True
+        )
+        self.log("train_total_loss", loss, prog_bar=True)
+
+        return loss
+
+    def validation_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+        dataset_labels = batch["dataset_labels"]
+
+        out = self.model(rna_input_ids, cnv_input_ids)
+
+        ortho_loss = self.model.loss_orthogonality(out)
+        recon_loss = self.model.reconstruction_loss(out)
+        domain_loss = self.model.domain_classification_loss(out, dataset_labels)
+
+        loss = (
+            ortho_loss
+            + recon_loss
+            + domain_loss["loss_shared"]
+            + domain_loss["loss_private"]
+        )
+
+        self.log("val_ortho_loss", ortho_loss, prog_bar=True)
+        self.log("val_recon_loss", recon_loss, prog_bar=True)
+        self.log("val_shared_domain_loss", domain_loss["loss_shared"], prog_bar=True)
+        self.log("val_private_domain_loss", domain_loss["loss_private"], prog_bar=True)
+        self.log("val_total_loss", loss, prog_bar=True)
+
+        self.val_auc_shared.update(
+            domain_loss["logits_shared"].view(-1), dataset_labels.int().view(-1)
+        )
+
+        self.val_auc_private.update(
+            domain_loss["logits_private"].view(-1), dataset_labels.int().view(-1)
+        )
+
+        return loss
+
+    def on_validation_epoch_end(self):
+        auc_shared = self.val_auc_shared.compute()
+        auc_private = self.val_auc_private.compute()
+
+        self.log("val_auc_shared", auc_shared, prog_bar=True)
+        self.log("val_auc_private", auc_private, prog_bar=True)
+
+        self.val_auc_shared.reset()
+        self.val_auc_private.reset()

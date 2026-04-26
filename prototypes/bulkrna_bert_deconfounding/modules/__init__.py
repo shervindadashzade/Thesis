@@ -7,13 +7,16 @@ from prototypes.bulkrna_bert_deconfounding.modules.utils import mask_input_ids
 from prototypes.bulkrna_bert_deconfounding.modules.module import (
     BulkRNABertModel,
     BulkRNACNVBertModel,
+    BulkRNACNVBertDeconfoundingModel,
 )
 from prototypes.bulkrna_bert_deconfounding.modules.dataset import (
     RNASeqDataModule,
     RNASeqCNVDataModule,
+    RNASeqCNVDeconfoundingDataModule,
 )
 from prototypes.bulkrna_bert_deconfounding.modules.callbacks import (
     CNVFinetuningCallback,
 )
+
 
 REPO_NAME = "InstaDeepAI/BulkRNABert"
