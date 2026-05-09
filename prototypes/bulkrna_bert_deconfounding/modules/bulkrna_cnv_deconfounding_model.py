@@ -11,6 +11,7 @@ from prototypes.bulkrna_bert_deconfounding.modules.bulkrna_cnv_model import (
 )
 from prototypes.bulkrna_bert_deconfounding.modules.bulkrna_cnv_model import (
     BulkRNACNVBert,
+    SelfAttentionBlock,
 )
 from prototypes.bulkrna_bert_deconfounding.modules.cross_attention import (
     CrossAttentionBlock,
@@ -19,17 +20,22 @@ from prototypes.bulkrna_bert_deconfounding.modules.gradient_reversal_layer impor
 
 
 class BulkRNACNVBertDeconfoundingBase(nn.Module):
-    def __init__(self, repo_name="InstaDeepAI/BulkRNABert"):
+    def __init__(self, repo_name="InstaDeepAI/BulkRNABert", k=8):
         super().__init__()
         self.config = BulkRNACNVBertConfig.from_pretrained(repo_name)
         self.config.embeddings_layers_to_save = (4,)
         self.backbone = BulkRNACNVBert(self.config)
         self.backbone.eval()
+        self.k = k
 
         for p in self.backbone.parameters():
             p.requires_grad = False
 
-        self.query_vector = nn.Parameter(torch.randn(1, 2, self.config.embed_dim))
+        for p in self.backbone.transformer_layers[-1].parameters():
+            p.requires_grad = True
+
+        self.query_vector = nn.Parameter(torch.randn(1, k, self.config.embed_dim))
+
         self.cross_attention_layer = CrossAttentionBlock(
             num_heads=self.config.num_attention_heads,
             embed_dim=self.config.embed_dim,
@@ -37,19 +43,26 @@ class BulkRNACNVBertDeconfoundingBase(nn.Module):
             ffn_embed_dim=self.config.ffn_embed_dim,
         )
 
-        self.reconstruction_network = nn.Linear(
-            2 * self.config.embed_dim, self.config.embed_dim
+        self.projection_layer = nn.Linear(
+            self.config.embed_dim, self.config.embed_dim // 2
         )
 
-        self.domain_classifier_shared = nn.Linear(self.config.embed_dim, 1)
-        self.domain_classifier_private = nn.Linear(self.config.embed_dim, 1)
+        self.self_attention_layer = SelfAttentionBlock(
+            num_heads=self.config.num_attention_heads,
+            embed_dim=self.config.embed_dim // 2,
+            ffn_embed_dim=self.config.embed_dim * 2,
+        )
+
+        self.reconstruction_network = nn.Linear(
+            self.config.embed_dim, self.config.embed_dim
+        )
+
+        self.domain_classifier_shared = nn.Linear(self.config.embed_dim // 2, 1)
+        self.domain_classifier_private = nn.Linear(self.config.embed_dim // 2, 1)
 
         self.grl = GRL()
 
         self.bce = nn.BCEWithLogitsLoss()
-
-        self.val_f1_shared = BinaryF1Score()
-        self.val_f1_private = BinaryF1Score()
 
     def train(self, mode: bool = True):
         super().train(mode)
@@ -70,19 +83,23 @@ class BulkRNACNVBertDeconfoundingBase(nn.Module):
         self.backbone.load_state_dict(new_state_dict)
 
     def forward(self, rna_input_ids, cnv_input_ids):
-        with torch.no_grad():
-            embeddings = self.backbone(rna_input_ids, cnv_input_ids)["embeddings_4"]
+        embeddings = self.backbone(rna_input_ids, cnv_input_ids)["embeddings_4"]
 
         B = embeddings.shape[0]
         query = self.query_vector.expand(B, -1, -1)
 
         out = self.cross_attention_layer(query, embeddings)["embeddings"]
+        out = self.projection_layer(out)
+        out = self.self_attention_layer(out)["embeddings"]
+
+        shared_features = out[:, : self.k // 2, :].mean(dim=1)
+        private_features = out[:, self.k // 2 :, :].mean(dim=1)
 
         embeddings = embeddings.mean(dim=1)
 
         out = {
-            "shared_features": out[:, 0, :],
-            "private_features": out[:, 1, :],
+            "shared_features": shared_features,
+            "private_features": private_features,
             "embeddings": embeddings,
         }
 

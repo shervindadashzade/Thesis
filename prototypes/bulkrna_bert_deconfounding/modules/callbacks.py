@@ -40,3 +40,19 @@ class CNVFinetuningCallback(L.Callback):
 
             self.unfreeze_all(pl_module)
             self.set_lr(trainer, self.phase2_lr)
+
+
+class GRLLambdaScheduler(L.Callback):
+    def __init__(self, schedule_fn):
+        super().__init__()
+        self.schedule_fn = schedule_fn
+
+    def on_train_batch_start(self, trainer: L.Trainer, module, batch, batch_idx):
+        step = trainer.global_step
+        max_steps = trainer.estimated_stepping_batches
+
+        new_lambda = float(self.schedule_fn(step, max_steps))
+        module.model.grl.lambda_ = new_lambda
+
+        if hasattr(trainer.logger, "log_metrics"):
+            trainer.logger.log_metrics({"grl_lambda": new_lambda}, step=step)

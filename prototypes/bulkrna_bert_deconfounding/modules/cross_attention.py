@@ -51,6 +51,7 @@ class CrossAttentionBlock(nn.Module):
         self.layer_norm_cross_attention = nn.LayerNorm(
             embed_dim,
         )
+
         self.layer_norm_mlp = nn.LayerNorm(embed_dim)
         if ffn_activation_name == "swish":
             self._ffn_activation_fn = nn.SiLU()

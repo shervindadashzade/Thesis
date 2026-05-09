@@ -17,6 +17,9 @@ from torchmetrics.classification import BinaryAUROC
 import lightning as L
 import torch.nn.functional as F
 import torch
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.manifold import TSNE
 
 
 class BulkRNABertModel(L.LightningModule):
@@ -487,6 +490,9 @@ class BulkRNACNVBertDeconfoundingModel(L.LightningModule):
         self.val_auc_shared = BinaryAUROC()
         self.val_auc_private = BinaryAUROC()
 
+        self.val_shared_features = []
+        self.val_dataset_labels = []
+
     def forward(self, rna_input_ids, cnv_input_ids):
         return self.model(rna_input_ids, cnv_input_ids)
 
@@ -553,6 +559,11 @@ class BulkRNACNVBertDeconfoundingModel(L.LightningModule):
             domain_loss["logits_private"].view(-1), dataset_labels.int().view(-1)
         )
 
+        self.val_shared_features.append(
+            out["shared_features"].detach().cpu().to(torch.float32)
+        )
+        self.val_dataset_labels.append(dataset_labels.detach().cpu().to(torch.float32))
+
         return loss
 
     def on_validation_epoch_end(self):
@@ -562,5 +573,69 @@ class BulkRNACNVBertDeconfoundingModel(L.LightningModule):
         self.log("val_auc_shared", auc_shared, prog_bar=True)
         self.log("val_auc_private", auc_private, prog_bar=True)
 
+        if len(self.val_shared_features) == 0:
+            return
+
+        shared_features = torch.cat(self.val_shared_features, dim=0).numpy()
+        dataset_labels = torch.cat(self.val_dataset_labels, dim=0).numpy().reshape(-1)
+
+        tsne = TSNE(
+            n_components=2,
+            perplexity=30,
+            random_state=0,
+            init="pca",
+            n_jobs=1,
+        )
+
+        tsne_embeddings = tsne.fit_transform(shared_features)
+
+        fig, ax = plt.subplots(figsize=(6, 6))
+
+        tcga_indices = np.where(dataset_labels == 0)[0]
+        ccle_indices = np.where(dataset_labels == 1)[0]
+
+        ax.scatter(
+            tsne_embeddings[tcga_indices, 0],
+            tsne_embeddings[tcga_indices, 1],
+            alpha=0.5,
+            s=8,
+            label="TCGA",
+        )
+        ax.scatter(
+            tsne_embeddings[ccle_indices, 0],
+            tsne_embeddings[ccle_indices, 1],
+            alpha=0.5,
+            s=8,
+            label="CCLE",
+        )
+        ax.legend()
+        ax.set_title(f"t-SNE of shared features (epoch {self.current_epoch})")
+        ax.set_xlabel("t-SNE 1")
+        ax.set_ylabel("t-SNE 2")
+
+        ax.grid(True, alpha=0.2)
+
+        self.logger.experiment.add_figure(
+            tag="tsne/shared_features",
+            figure=fig,
+            global_step=self.global_step,
+        )
+
+        plt.close()
+
+        self.val_shared_features.clear()
+        self.val_dataset_labels.clear()
+
         self.val_auc_shared.reset()
         self.val_auc_private.reset()
+
+    def predict_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+        dataset_labels = batch["dataset_labels"]
+
+        out = self.model(rna_input_ids, cnv_input_ids)
+
+        out["dataset_labels"] = dataset_labels
+
+        return out
