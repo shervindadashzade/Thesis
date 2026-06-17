@@ -8,6 +8,8 @@ from prototypes.bulkrna_bert_deconfounding.modules.module import (
     BulkRNABertModel,
     BulkRNACNVBertModel,
     BulkRNACNVBertDeconfoundingModel,
+    BulkRNACNVBertDeconfoundingADVModel,
+    BulkRNACNVBertDeconfoundingMMDModel,
 )
 from prototypes.bulkrna_bert_deconfounding.modules.dataset import (
     RNASeqDataModule,

@@ -11,6 +11,8 @@ from prototypes.bulkrna_bert_deconfounding.modules.cross_attention import (
 )
 from prototypes.bulkrna_bert_deconfounding.modules.bulkrna_cnv_deconfounding_model import (
     BulkRNACNVBertDeconfoundingBase,
+    BulkRNACNVBertDeconfoundingADV,
+    BulkRNACNVBertDeconfoundingMMD,
 )
 from torchmetrics import MetricCollection, F1Score, Accuracy, Precision, Recall
 from torchmetrics.classification import BinaryAUROC
@@ -284,7 +286,7 @@ class BulkRNACNVBertModel(L.LightningModule):
         preds = preds[mask]
         labels = labels[mask]
 
-        dataset_labels = dataset_labels.unsqueeze(1).expand_as(mask)[mask]
+        dataset_labels = dataset_labels.expand_as(mask)[mask]
 
         # dataset specific metrics
         for ds_idx, ds_name in enumerate(["TCGA", "CCLE"]):
@@ -628,6 +630,343 @@ class BulkRNACNVBertDeconfoundingModel(L.LightningModule):
 
         self.val_auc_shared.reset()
         self.val_auc_private.reset()
+
+    def predict_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+        dataset_labels = batch["dataset_labels"]
+
+        out = self.model(rna_input_ids, cnv_input_ids)
+
+        out["dataset_labels"] = dataset_labels
+
+        return out
+
+
+class BulkRNACNVBertDeconfoundingADVModel(L.LightningModule):
+    def __init__(
+        self,
+        repo_name="InstaDeepAI/BulkRNABert",
+        lr=1e-4,
+        backbone_checkpoint=None,
+        pretrain_num_epochs=50,
+        train_num_epochs=200,
+        k=8,
+        alpha=1.0,
+        gp=10,
+    ):
+        super().__init__()
+        self.save_hyperparameters()
+
+        self.automatic_optimization = False
+        self.repo_name = repo_name
+        self.lr = lr
+        self.model = BulkRNACNVBertDeconfoundingADV(
+            repo_name, k=self.hparams.k, alpha=self.hparams.alpha, gp=self.hparams.gp
+        )
+        if backbone_checkpoint is not None:
+            self.model.load_backbone_from_checkpoint(backbone_checkpoint)
+            print(f"loaded backbone weights from checkpoint: {backbone_checkpoint}")
+
+        self.val_shared_features = []
+        self.val_dataset_labels = []
+
+        self.val_critic_outs = []
+
+    def forward(self, rna_input_ids, cnv_input_ids):
+        return self.model(rna_input_ids, cnv_input_ids)
+
+    def configure_optimizers(self):
+        warmup_parameters = (
+            list(self.model.backbone.transformer_layers[-1].parameters())
+            + [self.model.query_vector]
+            + list(self.model.cross_attention_layer.parameters())
+            + list(self.model.projection_layer.parameters())
+            + list(self.model.self_attention_layer.parameters())
+            + list(self.model.reconstruction_network.parameters())
+        )
+
+        opt_warmup = torch.optim.Adam(warmup_parameters, lr=self.lr)
+        opt_gen = torch.optim.RMSprop(warmup_parameters, lr=self.lr)
+        opt_critic = torch.optim.RMSprop(
+            self.model.critic_network.parameters(), lr=self.lr
+        )
+        return [opt_warmup, opt_gen, opt_critic]
+
+    def training_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+        dataset_labels = batch["dataset_labels"]
+
+        out = self.model(rna_input_ids, cnv_input_ids)
+
+        opt_warmup, opt_gen, opt_critic = self.optimizers()
+
+        # train warmups
+        if self.current_epoch < self.hparams.pretrain_num_epochs:
+            loss_base = self.model.loss_base(out)
+            self.toggle_optimizer(opt_warmup)
+            opt_warmup.zero_grad()
+            self.manual_backward(loss_base["loss"])
+            opt_warmup.step()
+            self.untoggle_optimizer(opt_warmup)
+
+            self.log("train_loss_recon", loss_base["recon_loss"], prog_bar=True)
+            self.log("train_loss_ortho", loss_base["ortho_loss"], prog_bar=True)
+            self.log("train_loss", loss_base["loss"], prog_bar=True)
+
+        else:
+            # actual training
+            loss_critic = self.model.loss_critic(out, dataset_labels)
+            self.toggle_optimizer(opt_critic)
+            opt_critic.zero_grad()
+            self.manual_backward(loss_critic)
+            opt_critic.step()
+            self.untoggle_optimizer(opt_critic)
+            self.log("train_loss_critic", loss_critic, prog_bar=True)
+
+            if (batch_idx + 1) % 5 == 0:
+                out = self.model(rna_input_ids, cnv_input_ids)
+                loss_gen = self.model.loss_gen(out, dataset_labels)
+                loss_base = self.model.loss_base(out)
+                loss = loss_base["loss"] + 1 * loss_gen
+                self.toggle_optimizer(opt_gen)
+                opt_gen.zero_grad()
+                self.manual_backward(loss)
+                opt_gen.step()
+                self.untoggle_optimizer(opt_gen)
+                self.log("train_loss_gen", loss_gen, prog_bar=True)
+                self.log("train_loss_recon", loss_base["recon_loss"], prog_bar=True)
+                self.log("train_loss_ortho", loss_base["ortho_loss"], prog_bar=True)
+                self.log("train_loss", loss, prog_bar=True)
+
+        return
+
+    def validation_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+        dataset_labels = batch["dataset_labels"]
+
+        out = self.model(rna_input_ids, cnv_input_ids)
+
+        loss_base = self.model.loss_base(out)
+
+        z = torch.cat([out["shared_features"], out["private_features"]], dim=-1)
+        critic_out = self.model.critic_network(z)
+
+        self.log("val_loss_recon", loss_base["recon_loss"], prog_bar=True)
+        self.log("val_loss_ortho", loss_base["ortho_loss"], prog_bar=True)
+        self.log("val_loss", loss_base["loss"], prog_bar=True)
+
+        self.val_shared_features.append(
+            out["shared_features"].detach().cpu().to(torch.float32)
+        )
+        self.val_critic_outs.append(critic_out.detach().cpu().to(torch.float32))
+        self.val_dataset_labels.append(dataset_labels.detach().cpu().to(torch.float32))
+
+        return
+
+    def on_validation_epoch_end(self):
+        if len(self.val_shared_features) == 0:
+            return
+
+        shared_features = torch.cat(self.val_shared_features, dim=0).numpy()
+        critic_outs = torch.cat(self.val_critic_outs, dim=0).numpy()
+        dataset_labels = torch.cat(self.val_dataset_labels, dim=0).numpy().reshape(-1)
+
+        tsne = TSNE(
+            n_components=2,
+            perplexity=30,
+            random_state=0,
+            init="pca",
+            n_jobs=1,
+        )
+
+        tsne_embeddings = tsne.fit_transform(shared_features)
+
+        fig, ax = plt.subplots(figsize=(6, 6))
+
+        tcga_indices = np.where(dataset_labels == 0)[0]
+        ccle_indices = np.where(dataset_labels == 1)[0]
+
+        ax.scatter(
+            tsne_embeddings[tcga_indices, 0],
+            tsne_embeddings[tcga_indices, 1],
+            alpha=0.5,
+            s=8,
+            label="TCGA",
+        )
+        ax.scatter(
+            tsne_embeddings[ccle_indices, 0],
+            tsne_embeddings[ccle_indices, 1],
+            alpha=0.5,
+            s=8,
+            label="CCLE",
+        )
+        ax.legend()
+        ax.set_title(f"t-SNE of shared features (epoch {self.current_epoch})")
+        ax.set_xlabel("t-SNE 1")
+        ax.set_ylabel("t-SNE 2")
+
+        ax.grid(True, alpha=0.2)
+
+        self.logger.experiment.add_figure(
+            tag="tsne/shared_features",
+            figure=fig,
+            global_step=self.global_step,
+        )
+
+        plt.close()
+
+        patients_mean_critic = np.mean(critic_outs[tcga_indices])
+        cells_mean_critic = np.mean(critic_outs[ccle_indices])
+
+        self.log("val_patients_mean_critic", patients_mean_critic, prog_bar=True)
+        self.log("val_cells_mean_critic", cells_mean_critic, prog_bar=True)
+
+        self.val_critic_outs.clear()
+        self.val_shared_features.clear()
+        self.val_dataset_labels.clear()
+
+    def predict_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+        dataset_labels = batch["dataset_labels"]
+
+        out = self.model(rna_input_ids, cnv_input_ids)
+
+        out["dataset_labels"] = dataset_labels
+
+        return out
+
+
+class BulkRNACNVBertDeconfoundingMMDModel(L.LightningModule):
+    def __init__(
+        self,
+        repo_name="InstaDeepAI/BulkRNABert",
+        lr=1e-4,
+        backbone_checkpoint=None,
+        k=8,
+        alpha=1,
+        beta=1,
+    ):
+        super().__init__()
+        self.save_hyperparameters()
+
+        self.repo_name = repo_name
+        self.lr = lr
+        self.model = BulkRNACNVBertDeconfoundingMMD(
+            repo_name,
+            k=self.hparams.k,
+            alpha=self.hparams.alpha,
+            beta=self.hparams.beta,
+        )
+        if backbone_checkpoint is not None:
+            self.model.load_backbone_from_checkpoint(backbone_checkpoint)
+            print(f"loaded backbone weights from checkpoint: {backbone_checkpoint}")
+
+        self.val_shared_features = []
+        self.val_dataset_labels = []
+
+    def forward(self, rna_input_ids, cnv_input_ids):
+        return self.model(rna_input_ids, cnv_input_ids)
+
+    def configure_optimizers(self):
+        return torch.optim.Adam(self.model.parameters(), lr=self.lr)
+
+    def training_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+        dataset_labels = batch["dataset_labels"]
+
+        out = self.model(rna_input_ids, cnv_input_ids)
+
+        loss_base = self.model.loss_base(out)
+
+        self.log("train_ortho_loss", loss_base["ortho_loss"], prog_bar=True)
+        self.log("train_recon_loss", loss_base["recon_loss"], prog_bar=True)
+        self.log("train_base_loss", loss_base["loss"], prog_bar=True)
+
+        loss_mmd = self.model.loss_mmd(out, dataset_labels)
+        self.log("train_mmd_loss", loss_mmd, prog_bar=True)
+
+        loss = loss_base["loss"] + self.hparams.beta * loss_mmd
+        self.log("train_loss", loss, prog_bar=True)
+        return loss
+
+    def validation_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+        dataset_labels = batch["dataset_labels"]
+
+        out = self.model(rna_input_ids, cnv_input_ids)
+
+        loss_base = self.model.loss_base(out)
+
+        self.log("val_ortho_loss", loss_base["ortho_loss"], prog_bar=True)
+        self.log("val_recon_loss", loss_base["recon_loss"], prog_bar=True)
+        self.log("val_base_loss", loss_base["loss"], prog_bar=True)
+
+        self.val_shared_features.append(
+            out["shared_features"].detach().cpu().to(torch.float32)
+        )
+        self.val_dataset_labels.append(dataset_labels.detach().cpu().to(torch.float32))
+
+        return loss_base["loss"]
+
+    def on_validation_epoch_end(self):
+        if len(self.val_shared_features) == 0:
+            return
+
+        shared_features = torch.cat(self.val_shared_features, dim=0).numpy()
+        dataset_labels = torch.cat(self.val_dataset_labels, dim=0).numpy().reshape(-1)
+
+        tsne = TSNE(
+            n_components=2,
+            perplexity=10,
+            random_state=0,
+            init="pca",
+            n_jobs=1,
+        )
+
+        tsne_embeddings = tsne.fit_transform(shared_features)
+
+        fig, ax = plt.subplots(figsize=(6, 6))
+
+        tcga_indices = np.where(dataset_labels == 0)[0]
+        ccle_indices = np.where(dataset_labels == 1)[0]
+
+        ax.scatter(
+            tsne_embeddings[tcga_indices, 0],
+            tsne_embeddings[tcga_indices, 1],
+            alpha=0.5,
+            s=8,
+            label="TCGA",
+        )
+        ax.scatter(
+            tsne_embeddings[ccle_indices, 0],
+            tsne_embeddings[ccle_indices, 1],
+            alpha=0.5,
+            s=8,
+            label="CCLE",
+        )
+        ax.legend()
+        ax.set_title(f"t-SNE of shared features (epoch {self.current_epoch})")
+        ax.set_xlabel("t-SNE 1")
+        ax.set_ylabel("t-SNE 2")
+
+        ax.grid(True, alpha=0.2)
+
+        self.logger.experiment.add_figure(
+            tag="tsne/shared_features",
+            figure=fig,
+            global_step=self.global_step,
+        )
+
+        plt.close()
+
+        self.val_shared_features.clear()
+        self.val_dataset_labels.clear()
 
     def predict_step(self, batch, batch_idx):
         rna_input_ids = batch["rna_input_ids"]

@@ -290,11 +290,23 @@ class RNASeqCNVDataModule(L.LightningDataModule):
 
 
 class RNASeqCNVDeconfoundingDataModule(L.LightningDataModule):
-    def __init__(self, train_path, val_path, test_path, batch_size=64, num_workers=4):
+    def __init__(
+        self,
+        train_path,
+        val_path,
+        test_path,
+        predict_path=None,
+        batch_size=64,
+        num_workers=4,
+    ):
         super().__init__()
         self.train_path = train_path
         self.val_path = val_path
         self.test_path = test_path
+        if predict_path is not None:
+            self.predict_path = predict_path
+        else:
+            self.predict_path = test_path
         self.batch_size = batch_size
         self.num_workers = num_workers
 
@@ -302,6 +314,7 @@ class RNASeqCNVDeconfoundingDataModule(L.LightningDataModule):
         self.train_dataset = RNASeqCNVDataset(self.train_path, mask_percentage=0)
         self.val_dataset = RNASeqCNVDataset(self.val_path, mask_percentage=0)
         self.test_dataset = RNASeqCNVDataset(self.test_path, mask_percentage=0)
+        self.predict_dataset = RNASeqCNVDataset(self.predict_path, mask_percentage=0)
         self.sampler = CyclingBalancedBatchSampler(
             self.train_dataset.dataset_labels, batch_size=self.batch_size
         )
@@ -326,6 +339,15 @@ class RNASeqCNVDeconfoundingDataModule(L.LightningDataModule):
     def test_dataloader(self):
         return DataLoader(
             self.test_dataset,
+            batch_size=self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+            pin_memory=True,
+        )
+
+    def predict_dataloader(self):
+        return DataLoader(
+            self.predict_dataset,
             batch_size=self.batch_size,
             shuffle=False,
             num_workers=self.num_workers,

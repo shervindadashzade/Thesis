@@ -35,3 +35,5 @@ torch.save(
     test_data,
     "prototypes/bulkrna_bert_deconfounding/phase3-deconfounding/data/test_dataset.pt",
 )
+
+# %%
