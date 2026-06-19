@@ -14,6 +14,9 @@ from prototypes.bulkrna_bert_deconfounding.modules.bulkrna_cnv_deconfounding_mod
     BulkRNACNVBertDeconfoundingADV,
     BulkRNACNVBertDeconfoundingMMD,
 )
+from prototypes.bulkrna_bert_deconfounding.modules.bulkrna_cnv_drug_model import (
+    BulkRNACNVBertDrug,
+)
 from torchmetrics import MetricCollection, F1Score, Accuracy, Precision, Recall
 from torchmetrics.classification import BinaryAUROC
 import lightning as L
@@ -168,12 +171,15 @@ class BulkRNABertModel(L.LightningModule):
 
 
 class BulkRNACNVBertModel(L.LightningModule):
-    def __init__(self, repo_name="InstaDeepAI/BulkRNABert", lr=1e-4):
+    def __init__(
+        self, repo_name="InstaDeepAI/BulkRNABert", lr=1e-4, includes_gdsc=False
+    ):
         super().__init__()
 
         self.repo_name = repo_name
         self.lr = lr
         self.embeddings = []
+        self.includes_gdsc = includes_gdsc
 
         self.config = BulkRNACNVBertConfig.from_pretrained(self.repo_name)
         self.config.embeddings_layers_to_save = (4,)
@@ -194,7 +200,10 @@ class BulkRNACNVBertModel(L.LightningModule):
         }
 
         modalities = ["rna", "cnv"]
-        datasets = ["TCGA", "CCLE", "ALL"]
+        if self.includes_gdsc:
+            datasets = ["TCGA", "CCLE", "GDSC", "ALL"]
+        else:
+            datasets = ["TCGA", "CCLE", "ALL"]
 
         metrics_by_modality = {
             "rna": rna_metrics,
@@ -289,7 +298,10 @@ class BulkRNACNVBertModel(L.LightningModule):
         dataset_labels = dataset_labels.expand_as(mask)[mask]
 
         # dataset specific metrics
-        for ds_idx, ds_name in enumerate(["TCGA", "CCLE"]):
+        datasets = ["TCGA", "CCLE"]
+        if self.includes_gdsc:
+            datasets += ["GDSC"]
+        for ds_idx, ds_name in enumerate(datasets):
             ds_mask = dataset_labels == ds_idx
             if ds_mask.sum() == 0:
                 continue
@@ -976,5 +988,84 @@ class BulkRNACNVBertDeconfoundingMMDModel(L.LightningModule):
         out = self.model(rna_input_ids, cnv_input_ids)
 
         out["dataset_labels"] = dataset_labels
+
+        return out
+
+
+class BulkRNACNVBertDrugModel(L.LightningModule):
+    def __init__(
+        self,
+        repo_name="InstaDeepAI/BulkRNABert",
+        lr=1e-4,
+        backbone_checkpoint=None,
+        drugs_embeddings_dim=768,
+        num_cross_attention_layers=2,
+    ):
+        super().__init__()
+        self.save_hyperparameters()
+
+        self.repo_name = repo_name
+        self.lr = lr
+        self.model = BulkRNACNVBertDrug(
+            repo_name, drugs_embeddings_dim, num_cross_attention_layers
+        )
+        if backbone_checkpoint is not None:
+            self.model.load_backbone_from_checkpoint(backbone_checkpoint)
+            print(f"loaded backbone weights from checkpoint: {backbone_checkpoint}")
+
+    def forward(self, rna_input_ids, cnv_input_ids, drugs_embeddings):
+        return self.model(rna_input_ids, cnv_input_ids, drugs_embeddings)
+
+    def configure_optimizers(self):
+        return torch.optim.Adam(self.model.parameters(), lr=self.lr)
+
+    def training_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+        drugs_embeddings = batch["drug_embeddings"]
+        ic50_labels = batch["ic50"]
+
+        out = self.model(rna_input_ids, cnv_input_ids, drugs_embeddings)
+
+        loss = self.model.loss(out, ic50_labels)
+
+        self.log("train_loss", loss, prog_bar=True)
+
+        return loss
+
+    def validation_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+        drugs_embeddings = batch["drug_embeddings"]
+        ic50_labels = batch["ic50"]
+
+        out = self.model(rna_input_ids, cnv_input_ids, drugs_embeddings)
+
+        loss = self.model.loss(out, ic50_labels)
+
+        self.log("val_loss", loss, prog_bar=True)
+
+        return loss
+
+    def test_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+        drugs_embeddings = batch["drug_embeddings"]
+        ic50_labels = batch["ic50"]
+
+        out = self.model(rna_input_ids, cnv_input_ids, drugs_embeddings)
+
+        loss = self.model.loss(out, ic50_labels)
+
+        self.log("test_loss", loss, prog_bar=True)
+
+        return loss
+
+    def predict_step(self, batch, batch_idx):
+        rna_input_ids = batch["rna_input_ids"]
+        cnv_input_ids = batch["cnv_input_ids"]
+        drugs_embeddings = batch["drug_embeddings"]
+
+        out = self.model(rna_input_ids, cnv_input_ids, drugs_embeddings)
 
         return out

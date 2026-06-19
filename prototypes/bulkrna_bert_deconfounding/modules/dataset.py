@@ -169,22 +169,96 @@ class CyclingBalancedBatchSampler(Sampler):
         return len(self.tcga_indices) // self.half_batch
 
 
+class CyclingBalancedBatchSamplerThreeDataset(Sampler):
+    def __init__(self, dataset_labels, batch_size):
+        self.dataset_labels = dataset_labels
+        self.batch_size = batch_size
+
+        assert batch_size % 3 == 0, "Batch size must be divisible by 3"
+
+        self.per_dataset = batch_size // 3
+
+        self.tcga_indices = torch.where(self.dataset_labels == 0)[0]
+        self.ccle_indices = torch.where(self.dataset_labels == 1)[0]
+        self.gdsc_indices = torch.where(self.dataset_labels == 2)[0]
+
+        self.ccle_pointer = 0
+        self.gdsc_pointer = 0
+
+        self._shuffle_ccle()
+        self._shuffle_gdsc()
+
+    def _shuffle_ccle(self):
+        self.ccle_perm = self.ccle_indices[torch.randperm(len(self.ccle_indices))]
+        self.ccle_pointer = 0
+
+    def _shuffle_gdsc(self):
+        self.gdsc_perm = self.gdsc_indices[torch.randperm(len(self.gdsc_indices))]
+        self.gdsc_pointer = 0
+
+    def __iter__(self):
+        tcga_perm = self.tcga_indices[torch.randperm(len(self.tcga_indices))]
+
+        num_batches = len(tcga_perm) // self.per_dataset
+
+        for i in range(num_batches):
+            tcga_batch = tcga_perm[i * self.per_dataset : (i + 1) * self.per_dataset]
+
+            if self.ccle_pointer + self.per_dataset > len(self.ccle_perm):
+                self._shuffle_ccle()
+
+            ccle_batch = self.ccle_perm[
+                self.ccle_pointer : self.ccle_pointer + self.per_dataset
+            ]
+            self.ccle_pointer += self.per_dataset
+
+            if self.gdsc_pointer + self.per_dataset > len(self.gdsc_perm):
+                self._shuffle_gdsc()
+
+            gdsc_batch = self.gdsc_perm[
+                self.gdsc_pointer : self.gdsc_pointer + self.per_dataset
+            ]
+            self.gdsc_pointer += self.per_dataset
+
+            batch = torch.cat([tcga_batch, ccle_batch, gdsc_batch])
+            batch = batch[torch.randperm(len(batch))]
+
+            yield batch
+
+    def __len__(self):
+        return len(self.tcga_indices) // self.per_dataset
+
+
 class RNASeqDataModule(L.LightningDataModule):
-    def __init__(self, train_path, val_path, test_path, batch_size=64, num_workers=4):
+    def __init__(
+        self,
+        train_path,
+        val_path,
+        test_path,
+        batch_size=64,
+        num_workers=4,
+        balance_three_datasets=False,
+    ):
         super().__init__()
         self.train_path = train_path
         self.val_path = val_path
         self.test_path = test_path
         self.batch_size = batch_size
         self.num_workers = num_workers
+        self.balance_three_dataset = balance_three_datasets
 
     def setup(self, stage=None):
         self.train_dataset = RNASeqDataset(self.train_path)
         self.val_dataset = RNASeqDataset(self.val_path)
         self.test_dataset = RNASeqDataset(self.test_path)
-        self.sampler = CyclingBalancedBatchSampler(
-            self.train_dataset.dataset_labels, batch_size=self.batch_size
-        )
+        if self.balance_three_dataset:
+            self.sampler = CyclingBalancedBatchSamplerThreeDataset(
+                self.train_dataset.dataset_labels, batch_size=self.batch_size
+            )
+        else:
+            self.sampler = CyclingBalancedBatchSampler(
+                self.train_dataset.dataset_labels, batch_size=self.batch_size
+            )
 
     def train_dataloader(self):
         return DataLoader(
@@ -214,10 +288,18 @@ class RNASeqDataModule(L.LightningDataModule):
 
     def state_dict(self):
         if self.sampler:
-            return {
-                "ccle_pointer": self.sampler.ccle_pointer,
-                "ccle_perm": self.sampler.ccle_perm,
-            }
+            if self.balance_three_dataset:
+                return {
+                    "ccle_pointer": self.sampler.ccle_pointer,
+                    "ccle_perm": self.sampler.ccle_perm,
+                    "gdsc_perm": self.sampler.gdsc_perm,
+                    "gdsc_pointer": self.sampler.gdsc_pointer,
+                }
+            else:
+                return {
+                    "ccle_pointer": self.sampler.ccle_pointer,
+                    "ccle_perm": self.sampler.ccle_perm,
+                }
         else:
             return {}
 
@@ -227,24 +309,41 @@ class RNASeqDataModule(L.LightningDataModule):
         if state_dict:
             self.sampler.ccle_pointer = state_dict["ccle_pointer"]
             self.sampler.ccle_perm = state_dict["ccle_perm"]
+            if "gdsc_perm" in state_dict:
+                self.sampler.gdsc_perm = state_dict["gdsc_perm"]
+                self.sampler.gdsc_pointer = state_dict["gdsc_pointer"]
 
 
 class RNASeqCNVDataModule(L.LightningDataModule):
-    def __init__(self, train_path, val_path, test_path, batch_size=64, num_workers=4):
+    def __init__(
+        self,
+        train_path,
+        val_path,
+        test_path,
+        batch_size=64,
+        num_workers=4,
+        balance_three_datasets=False,
+    ):
         super().__init__()
         self.train_path = train_path
         self.val_path = val_path
         self.test_path = test_path
         self.batch_size = batch_size
         self.num_workers = num_workers
+        self.balance_three_dataset = balance_three_datasets
 
     def setup(self, stage=None):
         self.train_dataset = RNASeqCNVDataset(self.train_path)
         self.val_dataset = RNASeqCNVDataset(self.val_path)
         self.test_dataset = RNASeqCNVDataset(self.test_path)
-        self.sampler = CyclingBalancedBatchSampler(
-            self.train_dataset.dataset_labels, batch_size=self.batch_size
-        )
+        if self.balance_three_dataset:
+            self.sampler = CyclingBalancedBatchSamplerThreeDataset(
+                self.train_dataset.dataset_labels, batch_size=self.batch_size
+            )
+        else:
+            self.sampler = CyclingBalancedBatchSampler(
+                self.train_dataset.dataset_labels, batch_size=self.batch_size
+            )
 
     def train_dataloader(self):
         return DataLoader(
@@ -274,10 +373,18 @@ class RNASeqCNVDataModule(L.LightningDataModule):
 
     def state_dict(self):
         if self.sampler:
-            return {
-                "ccle_pointer": self.sampler.ccle_pointer,
-                "ccle_perm": self.sampler.ccle_perm,
-            }
+            if self.balance_three_dataset:
+                return {
+                    "ccle_pointer": self.sampler.ccle_pointer,
+                    "ccle_perm": self.sampler.ccle_perm,
+                    "gdsc_perm": self.sampler.gdsc_perm,
+                    "gdsc_pointer": self.sampler.gdsc_pointer,
+                }
+            else:
+                return {
+                    "ccle_pointer": self.sampler.ccle_pointer,
+                    "ccle_perm": self.sampler.ccle_perm,
+                }
         else:
             return {}
 
@@ -287,6 +394,9 @@ class RNASeqCNVDataModule(L.LightningDataModule):
         if state_dict:
             self.sampler.ccle_pointer = state_dict["ccle_pointer"]
             self.sampler.ccle_perm = state_dict["ccle_perm"]
+            if "gdsc_perm" in state_dict:
+                self.sampler.gdsc_perm = state_dict["gdsc_perm"]
+                self.sampler.gdsc_pointer = state_dict["gdsc_pointer"]
 
 
 class RNASeqCNVDeconfoundingDataModule(L.LightningDataModule):
@@ -369,3 +479,86 @@ class RNASeqCNVDeconfoundingDataModule(L.LightningDataModule):
         if state_dict:
             self.sampler.ccle_pointer = state_dict["ccle_pointer"]
             self.sampler.ccle_perm = state_dict["ccle_perm"]
+
+
+class DrugCellLineDataset(Dataset):
+    def __init__(self, dataset_path: str):
+        self.dataset_path = dataset_path
+        self.dataset = torch.load(dataset_path, weights_only=False)
+
+    def __len__(self):
+        return len(self.dataset)
+
+    def __getitem__(self, idx):
+        sample = self.dataset[idx]
+        sample["rna_input_ids"] = sample["rna_input_ids"].to(torch.long)
+        sample["cnv_input_ids"] = sample["cnv_input_ids"].to(torch.long)
+        return sample
+
+    def __repr__(self) -> str:
+        return f"DrugCellLine dataset loaded: {self.dataset_path}"
+
+
+class DrugCellLineDataModule(L.LightningDataModule):
+    def __init__(
+        self,
+        train_path,
+        val_path,
+        test_path,
+        predict_path=None,
+        batch_size=1,
+        num_workers=4,
+    ):
+        super().__init__()
+        self.train_path = train_path
+        self.val_path = val_path
+        self.test_path = test_path
+        self.predict_path = predict_path
+        self.batch_size = batch_size
+        self.num_workers = num_workers
+
+    def setup(self, stage=None):
+        self.train_dataset = DrugCellLineDataset(self.train_path)
+        self.val_dataset = DrugCellLineDataset(self.val_path)
+        self.test_dataset = DrugCellLineDataset(self.test_path)
+        if self.predict_path:
+            self.predict_dataset = DrugCellLineDataset(self.predict_path)
+
+    def train_dataloader(self):
+        return DataLoader(
+            self.train_dataset,
+            num_workers=self.num_workers,
+            batch_size=self.batch_size,
+            shuffle=True,
+            pin_memory=True,
+        )
+
+    def val_dataloader(self):
+        return DataLoader(
+            self.val_dataset,
+            batch_size=self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+            pin_memory=True,
+        )
+
+    def test_dataloader(self):
+        return DataLoader(
+            self.test_dataset,
+            batch_size=self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+            pin_memory=True,
+        )
+
+    def predict_dataloader(self):
+        if self.predict_path:
+            return DataLoader(
+                self.predict_dataset,
+                batch_size=self.batch_size,
+                shuffle=False,
+                num_workers=self.num_workers,
+                pin_memory=True,
+            )
+        else:
+            return None
