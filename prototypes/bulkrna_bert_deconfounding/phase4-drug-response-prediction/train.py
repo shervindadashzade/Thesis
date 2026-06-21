@@ -16,12 +16,10 @@ torch.backends.cuda.enable_mem_efficient_sdp(False)
 torch.backends.cuda.enable_math_sdp(False)
 
 seed_everything(42, workers=True)
-data_base_dir = (
-    "prototypes/bulkrna_bert_deconfounding/phase4-drug-response-prediction/data"
-)
-train_path = os.path.join(data_base_dir, "train_dataset.pt")
-val_path = os.path.join(data_base_dir, "val_dataset.pt")
-test_path = os.path.join(data_base_dir, "test_dataset.pt")
+data_base_dir = "prototypes/bulkrna_bert_deconfounding/phase4-drug-response-prediction/data/warm_start"
+train_path = os.path.join(data_base_dir, "train.pt")
+val_path = os.path.join(data_base_dir, "val.pt")
+test_path = os.path.join(data_base_dir, "test.pt")
 
 # %%
 
@@ -30,31 +28,32 @@ datamodule = DrugCellLineDataModule(
     val_path,
     test_path,
     batch_size=1,
-    num_workers=4,
+    num_workers=0,
 )
 
 model = BulkRNACNVBertDrugModel(
     lr=1e-4,
-    backbone_checkpoint="checkpoints/phase2-cnv-gdsc/best_f1_rna_gdsc_epoch=16_rna_GDSC_F1=0.2666.ckpt",
-    num_cross_attention_layers=12,
+    backbone_checkpoint="checkpoints/phase2-cnv-gdsc/best_f1_rna_gdsc_epoch=48_rna_GDSC_F1=0.2740.ckpt",
+    num_cross_attention_layers=2,
+    use_v2=True,
 )
 
 
-experiment_name = "phase4-drug-response"
+experiment_name = "phase4-drug-response-warm-start"
 checkpoint_dir = os.path.join("checkpoints", experiment_name)
 
 tf_logger = TensorBoardLogger(save_dir="tf_logs", name=experiment_name)
 # early_stop_cb = EarlyStopping("CCLE_Accuracy", patience=10, mode="max")
 best_val_loss_cb = ModelCheckpoint(
     checkpoint_dir,
-    "best_val_loss_{epoch}_{val_loss:.4f}",
+    "v2_best_val_loss_{epoch}_{val_loss:.4f}",
     "val_loss",
     save_last=True,
 )
 
 trainer = L.Trainer(
     accelerator="gpu",
-    devices=[1],
+    devices=[0],
     precision="bf16-mixed",
     max_epochs=50,
     # accumulate_grad_batches=5,
@@ -64,7 +63,8 @@ trainer = L.Trainer(
     callbacks=[
         best_val_loss_cb,
     ],
-    val_check_interval=0.2,
+    check_val_every_n_epoch=1,
+    # val_check_interval=0.2,
     # fast_dev_run=True,
 )
 

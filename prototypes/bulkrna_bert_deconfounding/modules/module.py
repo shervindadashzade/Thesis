@@ -16,6 +16,7 @@ from prototypes.bulkrna_bert_deconfounding.modules.bulkrna_cnv_deconfounding_mod
 )
 from prototypes.bulkrna_bert_deconfounding.modules.bulkrna_cnv_drug_model import (
     BulkRNACNVBertDrug,
+    BulkRNACNVBertDrugV2,
 )
 from torchmetrics import MetricCollection, F1Score, Accuracy, Precision, Recall
 from torchmetrics.classification import BinaryAUROC
@@ -1000,15 +1001,21 @@ class BulkRNACNVBertDrugModel(L.LightningModule):
         backbone_checkpoint=None,
         drugs_embeddings_dim=768,
         num_cross_attention_layers=2,
+        use_v2=True,
     ):
         super().__init__()
         self.save_hyperparameters()
 
         self.repo_name = repo_name
         self.lr = lr
-        self.model = BulkRNACNVBertDrug(
-            repo_name, drugs_embeddings_dim, num_cross_attention_layers
-        )
+        if use_v2:
+            self.model = BulkRNACNVBertDrugV2(
+                repo_name, drugs_embeddings_dim, num_cross_attention_layers
+            )
+        else:
+            self.model = BulkRNACNVBertDrug(
+                repo_name, drugs_embeddings_dim, num_cross_attention_layers
+            )
         if backbone_checkpoint is not None:
             self.model.load_backbone_from_checkpoint(backbone_checkpoint)
             print(f"loaded backbone weights from checkpoint: {backbone_checkpoint}")
@@ -1022,7 +1029,7 @@ class BulkRNACNVBertDrugModel(L.LightningModule):
     def training_step(self, batch, batch_idx):
         rna_input_ids = batch["rna_input_ids"]
         cnv_input_ids = batch["cnv_input_ids"]
-        drugs_embeddings = batch["drug_embeddings"]
+        drugs_embeddings = batch["drugs_embeddings"]
         ic50_labels = batch["ic50"]
 
         out = self.model(rna_input_ids, cnv_input_ids, drugs_embeddings)
@@ -1036,7 +1043,7 @@ class BulkRNACNVBertDrugModel(L.LightningModule):
     def validation_step(self, batch, batch_idx):
         rna_input_ids = batch["rna_input_ids"]
         cnv_input_ids = batch["cnv_input_ids"]
-        drugs_embeddings = batch["drug_embeddings"]
+        drugs_embeddings = batch["drugs_embeddings"]
         ic50_labels = batch["ic50"]
 
         out = self.model(rna_input_ids, cnv_input_ids, drugs_embeddings)
@@ -1050,7 +1057,7 @@ class BulkRNACNVBertDrugModel(L.LightningModule):
     def test_step(self, batch, batch_idx):
         rna_input_ids = batch["rna_input_ids"]
         cnv_input_ids = batch["cnv_input_ids"]
-        drugs_embeddings = batch["drug_embeddings"]
+        drugs_embeddings = batch["drugs_embeddings"]
         ic50_labels = batch["ic50"]
 
         out = self.model(rna_input_ids, cnv_input_ids, drugs_embeddings)
@@ -1064,7 +1071,7 @@ class BulkRNACNVBertDrugModel(L.LightningModule):
     def predict_step(self, batch, batch_idx):
         rna_input_ids = batch["rna_input_ids"]
         cnv_input_ids = batch["cnv_input_ids"]
-        drugs_embeddings = batch["drug_embeddings"]
+        drugs_embeddings = batch["drugs_embeddings"]
 
         out = self.model(rna_input_ids, cnv_input_ids, drugs_embeddings)
 
