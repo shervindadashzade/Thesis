@@ -11,12 +11,14 @@ from prototypes.bulkrna_bert_deconfounding.modules.module import (
     BulkRNACNVBertDeconfoundingADVModel,
     BulkRNACNVBertDeconfoundingMMDModel,
     BulkRNACNVBertDrugModel,
+    BulkRNACNVBertDrugModelV2,
 )
 from prototypes.bulkrna_bert_deconfounding.modules.dataset import (
     RNASeqDataModule,
     RNASeqCNVDataModule,
     RNASeqCNVDeconfoundingDataModule,
     DrugCellLineDataModule,
+    DrugCellLineDataModuleV2,
 )
 from prototypes.bulkrna_bert_deconfounding.modules.callbacks import (
     CNVFinetuningCallback,

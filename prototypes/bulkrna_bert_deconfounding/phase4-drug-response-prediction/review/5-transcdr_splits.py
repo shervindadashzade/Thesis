@@ -22,6 +22,7 @@ molecular_data = torch.load(
     "prototypes/bulkrna_bert_deconfounding/phase4-drug-response-prediction/data/molecular_data.pt"
 )
 
+
 def convert_from_transcdr(subset_path):
     subset_split = pd.read_csv(subset_path, sep="\t")
 
@@ -63,14 +64,24 @@ def convert_from_transcdr(subset_path):
         dataset.append(sample)
     return dataset
 
+
 # %%
 
 
 base_dir_transcdr = "storage/transcdr/warm_start/CV10/fold1"
-train_dataset = convert_from_transcdr(os.path.join(base_dir_transcdr, 'train.txt'))
-val_dataset = convert_from_transcdr(os.path.join(base_dir_transcdr, 'val.txt'))
-test_dataset = convert_from_transcdr(os.path.join(base_dir_transcdr, 'test.txt'))
+train_dataset = convert_from_transcdr(os.path.join(base_dir_transcdr, "train.txt"))
+val_dataset = convert_from_transcdr(os.path.join(base_dir_transcdr, "val.txt"))
+test_dataset = convert_from_transcdr(os.path.join(base_dir_transcdr, "test.txt"))
 
-torch.save(train_dataset, 'prototypes/bulkrna_bert_deconfounding/phase4-drug-response-prediction/data/warm_start/train.pt')
-torch.save(val_dataset, 'prototypes/bulkrna_bert_deconfounding/phase4-drug-response-prediction/data/warm_start/val.pt')
-torch.save(test_dataset, 'prototypes/bulkrna_bert_deconfounding/phase4-drug-response-prediction/data/warm_start/test.pt')
+torch.save(
+    train_dataset,
+    "prototypes/bulkrna_bert_deconfounding/phase4-drug-response-prediction/data/warm_start/train.pt",
+)
+torch.save(
+    val_dataset,
+    "prototypes/bulkrna_bert_deconfounding/phase4-drug-response-prediction/data/warm_start/val.pt",
+)
+torch.save(
+    test_dataset,
+    "prototypes/bulkrna_bert_deconfounding/phase4-drug-response-prediction/data/warm_start/test.pt",
+)

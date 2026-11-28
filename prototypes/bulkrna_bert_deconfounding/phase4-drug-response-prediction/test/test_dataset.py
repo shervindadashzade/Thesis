@@ -2,16 +2,18 @@ from prototypes.bulkrna_bert_deconfounding.modules.dataset import DrugCellLineDa
 
 
 train_dataset = DrugCellLineDataset(
-    "prototypes/bulkrna_bert_deconfounding/phase4-drug-response-prediction/data/train_dataset.pt"
+    "prototypes/bulkrna_bert_deconfounding/phase4-drug-response-prediction/data/warm_start/train.pt"
 )
 
 
 sample = train_dataset[0]
 
+sample.keys()
+
 sample["rna_input_ids"]
 sample["cnv_input_ids"]
 
-sample["drug_embeddings"]
-sample["ic50"]
+sample["drugs_embeddings"].dtype
+sample["ic50"].dtype
 
 len(train_dataset)

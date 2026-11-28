@@ -14,11 +14,11 @@ datamodule = RNASeqDataModule(
 )
 
 model = BulkRNABertModel()
-model.load_from_checkpoint(
-    "checkpoints/phase1-pretrain-tcga-ccle-experiment-1/best_acc_ccle_epoch=55_CCLE_Accuracy=0.3704.ckpt"
-)
+# model.load_from_checkpoint(
+#     "checkpoints/phase1-pretrain-tcga-ccle-experiment-1/best_acc_ccle_epoch=55_CCLE_Accuracy=0.3704.ckpt"
+# )
 
-trainer = L.Trainer(accelerator="gpu", devices=[1], precision="bf16-mixed")
+trainer = L.Trainer(accelerator="gpu", devices=[0], precision="bf16-mixed")
 
 result = trainer.test(model, datamodule)
 

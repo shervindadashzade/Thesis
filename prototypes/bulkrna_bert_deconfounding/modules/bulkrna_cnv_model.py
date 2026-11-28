@@ -364,3 +364,44 @@ class BulkRNACNVBert(PreTrainedModel):
         if self.config.predict_cnv and use_cnv:
             outs["cnv_logits"] = self.cnv_head(x)
         return outs
+
+    def backbone_forward(
+        self,
+        rna_input_ids: torch.Tensor,
+        cnv_input_ids: torch.Tensor,
+        attention_mask: Optional[torch.Tensor] = None,
+        use_cnv=True,
+    ) -> dict[str, torch.Tensor]:
+        outs = {}
+        x = self.expression_embedding_layer(rna_input_ids)
+
+        if self.config.use_cnv_embedding and use_cnv:
+            cnv_emb = self.cnv_embedding_layer(cnv_input_ids)
+            x = x + cnv_emb
+
+        if self.config.use_gene_embedding:
+            gene_indices = torch.arange(self.config.n_genes, device=x.device)
+            gene_embedding = self.gene_embedding_layer(gene_indices)
+            if self.config.project_gene_embedding:
+                gene_embedding = self.fc_gene_embedding(gene_embedding)
+            x = x + gene_embedding
+
+        if attention_mask is None:
+            batch_size, seq_length = rna_input_ids.shape
+            attention_mask = torch.ones(  # noqa
+                (batch_size, 1, seq_length, seq_length),
+                device=rna_input_ids.device,
+                dtype=bool,
+            )
+
+        for layer_idx, transformer in enumerate(self.transformer_layers):
+            output = transformer(x, attention_mask=attention_mask)
+            x = output["embeddings"]
+            if (layer_idx + 1) in self.config.embeddings_layers_to_save:
+                outs[f"embeddings_{(layer_idx + 1)}"] = output["embeddings"]
+            if (layer_idx + 1) in self._attention_layers_to_save:
+                for map_number in self._attention_maps_per_layer_to_save[layer_idx + 1]:
+                    dkey = f"attention_map_layer_{layer_idx + 1}_number_{map_number}"
+                    outs[dkey] = output["attention_weights"][:, map_number + 1]
+
+        return outs["embeddings_4"]

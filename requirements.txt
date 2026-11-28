@@ -1,0 +1,183 @@
+absl-py==2.4.0
+aiohappyeyeballs==2.6.1
+aiohttp==3.13.3
+aiosignal==1.4.0
+anyio==4.12.1
+argon2-cffi==25.1.0
+argon2-cffi-bindings==25.1.0
+arrow==1.4.0
+asttokens==3.0.1
+async-lru==2.1.0
+async-timeout==5.0.1
+attrs==25.4.0
+autograd==1.9.1
+autograd-gamma==0.5.0
+babel==2.18.0
+beautifulsoup4==4.14.3
+biothings_client==0.4.1
+bleach==6.3.0
+certifi==2026.1.4
+cffi==2.0.0
+charset-normalizer==3.4.4
+click==8.3.1
+comm==0.2.3
+contourpy==1.3.2
+cuda-bindings @ file:///home/user/storage/torch-cuda13/wheels/cuda_bindings-13.0.3-cp310-cp310-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl
+cuda-pathfinder @ file:///home/user/storage/torch-cuda13/wheels/cuda_pathfinder-1.2.2-py3-none-any.whl
+cycler==0.12.1
+debugpy==1.8.20
+decorator==5.2.1
+defusedxml==0.7.1
+distinctipy==1.3.4
+einops==0.8.2
+et_xmlfile==2.0.0
+exceptiongroup==1.3.1
+executing==2.2.1
+fastjsonschema==2.21.2
+filelock @ file:///home/user/storage/torch-cuda13/wheels/filelock-3.20.0-py3-none-any.whl
+flash-attn==2.8.3
+fonttools==4.61.1
+formulaic==1.2.2
+fqdn==1.5.1
+frozenlist==1.8.0
+fsspec @ file:///home/user/storage/torch-cuda13/wheels/fsspec-2025.12.0-py3-none-any.whl
+greenlet==3.3.1
+grpcio==1.78.0
+h11==0.16.0
+hf-xet==1.2.0
+httpcore==1.0.9
+httpx==0.28.1
+huggingface_hub==1.3.5
+idna==3.11
+interface_meta==2.0.1
+ipykernel==7.1.0
+ipython==8.38.0
+isoduration==20.11.0
+jedi==0.19.2
+Jinja2 @ file:///home/user/storage/torch-cuda13/wheels/jinja2-3.1.6-py3-none-any.whl
+joblib==1.5.3
+json5==0.13.0
+jsonpointer==3.0.0
+jsonschema==4.26.0
+jsonschema-specifications==2025.9.1
+jupyter-events==0.12.0
+jupyter-lsp==2.3.0
+jupyter_client==8.8.0
+jupyter_core==5.9.1
+jupyter_server==2.17.0
+jupyter_server_terminals==0.5.4
+jupyterlab==4.5.3
+jupyterlab_pygments==0.3.0
+jupyterlab_server==2.28.0
+kiwisolver==1.4.9
+lark==1.3.1
+lifelines==0.30.0
+lightning==2.6.1
+lightning-utilities==0.15.2
+Markdown==3.10.2
+MarkupSafe @ file:///home/user/storage/torch-cuda13/wheels/MarkupSafe-2.1.5-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+matplotlib==3.10.8
+matplotlib-inline==0.2.1
+mistune==3.2.0
+mpmath @ file:///home/user/storage/torch-cuda13/wheels/mpmath-1.3.0-py3-none-any.whl
+msgpack==1.1.2
+multidict==6.7.1
+mygene==3.2.2
+narwhals==2.24.0
+nbclient==0.10.4
+nbconvert==7.17.0
+nbformat==5.10.4
+nest-asyncio==1.6.0
+networkx @ file:///home/user/storage/torch-cuda13/wheels/networkx-3.4.2-py3-none-any.whl
+notebook_shim==0.2.4
+numpy @ file:///home/user/storage/torch-cuda13/wheels/numpy-2.2.6-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+nvidia-cublas @ file:///home/user/storage/torch-cuda13/wheels/nvidia_cublas-13.1.0.3-py3-none-manylinux_2_27_x86_64.whl
+nvidia-cuda-cupti @ file:///home/user/storage/torch-cuda13/wheels/nvidia_cuda_cupti-13.0.85-py3-none-manylinux_2_25_x86_64.whl
+nvidia-cuda-nvrtc @ file:///home/user/storage/torch-cuda13/wheels/nvidia_cuda_nvrtc-13.0.88-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl
+nvidia-cuda-runtime @ file:///home/user/storage/torch-cuda13/wheels/nvidia_cuda_runtime-13.0.96-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+nvidia-cudnn-cu13 @ file:///home/user/storage/torch-cuda13/wheels/nvidia_cudnn_cu13-9.15.1.9-py3-none-manylinux_2_27_x86_64.whl
+nvidia-cufft @ file:///home/user/storage/torch-cuda13/wheels/nvidia_cufft-12.0.0.61-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+nvidia-cufile @ file:///home/user/storage/torch-cuda13/wheels/nvidia_cufile-1.15.1.6-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+nvidia-curand @ file:///home/user/storage/torch-cuda13/wheels/nvidia_curand-10.4.0.35-py3-none-manylinux_2_27_x86_64.whl
+nvidia-cusolver @ file:///home/user/storage/torch-cuda13/wheels/nvidia_cusolver-12.0.4.66-py3-none-manylinux_2_27_x86_64.whl
+nvidia-cusparse @ file:///home/user/storage/torch-cuda13/wheels/nvidia_cusparse-12.6.3.3-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+nvidia-cusparselt-cu13 @ file:///home/user/storage/torch-cuda13/wheels/nvidia_cusparselt_cu13-0.8.0-py3-none-manylinux2014_x86_64.whl
+nvidia-nccl-cu13 @ file:///home/user/storage/torch-cuda13/wheels/nvidia_nccl_cu13-2.28.9-py3-none-manylinux_2_18_x86_64.whl
+nvidia-nvjitlink @ file:///home/user/storage/torch-cuda13/wheels/nvidia_nvjitlink-13.0.88-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl
+nvidia-nvshmem-cu13 @ file:///home/user/storage/torch-cuda13/wheels/nvidia_nvshmem_cu13-3.4.5-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+nvidia-nvtx @ file:///home/user/storage/torch-cuda13/wheels/nvidia_nvtx-13.0.85-py3-none-manylinux1_x86_64.manylinux_2_5_x86_64.whl
+openpyxl==3.1.5
+overrides==7.7.0
+packaging==26.0
+pandas==2.3.3
+pandocfilters==1.5.1
+parso==0.8.5
+pexpect==4.9.0
+pillow @ file:///home/user/storage/torch-cuda13/wheels/pillow-12.0.0-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+platformdirs==4.5.1
+plotly==6.9.0
+plotty==1.5.0
+prometheus_client==0.24.1
+prompt_toolkit==3.0.52
+propcache==0.4.1
+protobuf==6.33.5
+psutil==7.2.2
+ptyprocess==0.7.0
+PubChemPy==1.0.5
+pure_eval==0.2.3
+pycparser==3.0
+Pygments==2.19.2
+pynvim==0.6.0
+pyparsing==3.3.2
+PySocks==1.7.1
+python-dateutil==2.9.0.post0
+python-json-logger==4.0.0
+pytorch-lightning==2.6.1
+pytz==2025.2
+PyYAML==6.0.3
+pyzmq==27.1.0
+rdkit==2026.3.6
+referencing==0.37.0
+regex==2026.1.15
+requests==2.32.5
+rfc3339-validator==0.1.4
+rfc3986-validator==0.1.1
+rfc3987-syntax==1.1.0
+rpds-py==0.30.0
+safetensors==0.7.0
+scikit-learn==1.7.2
+scipy==1.15.3
+seaborn==0.13.2
+Send2Trash==2.1.0
+shellingham==1.5.4
+six==1.17.0
+soupsieve==2.8.3
+stack-data==0.6.3
+sympy @ file:///home/user/storage/torch-cuda13/wheels/sympy-1.14.0-py3-none-any.whl
+tensorboard==2.20.0
+tensorboard-data-server==0.7.2
+terminado==0.18.1
+threadpoolctl==3.6.0
+tinycss2==1.4.0
+tokenizers==0.22.2
+tomli==2.4.0
+torch @ file:///home/user/storage/torch-cuda13/wheels/torch-2.10.0%2Bcu130-cp310-cp310-manylinux_2_28_x86_64.whl
+torchmetrics==1.8.2
+torchvision @ file:///home/user/storage/torch-cuda13/wheels/torchvision-0.25.0%2Bcu130-cp310-cp310-manylinux_2_28_x86_64.whl
+tornado==6.5.4
+tqdm==4.67.2
+traitlets==5.14.3
+transformers==5.0.0
+triton @ file:///home/user/storage/torch-cuda13/wheels/triton-3.6.0-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+typer-slim==0.21.1
+typing_extensions @ file:///home/user/storage/torch-cuda13/wheels/typing_extensions-4.15.0-py3-none-any.whl
+tzdata==2025.3
+uri-template==1.3.0
+urllib3==2.6.3
+wcwidth==0.5.3
+webcolors==25.10.0
+webencodings==0.5.1
+websocket-client==1.9.0
+Werkzeug==3.1.5
+wrapt==2.4.1
+yarl==1.22.0

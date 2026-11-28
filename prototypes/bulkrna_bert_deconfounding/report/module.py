@@ -9,12 +9,15 @@ import torch.nn.functional as F
 
 
 class BulkRNACNVBertModel(L.LightningModule):
-    def __init__(self, repo_name="InstaDeepAI/BulkRNABert", lr=1e-4):
+    def __init__(
+        self, repo_name="InstaDeepAI/BulkRNABert", lr=1e-4, save_embeddings=False
+    ):
         super().__init__()
 
         self.repo_name = repo_name
         self.lr = lr
         self.embeddings = []
+        self.save_embeddings = save_embeddings
 
         self.config = BulkRNACNVBertConfig.from_pretrained(self.repo_name)
         self.config.embeddings_layers_to_save = (4,)
@@ -262,9 +265,10 @@ class BulkRNACNVBertModel(L.LightningModule):
 
         out = self.forward(rna_input_ids, cnv_input_ids)
 
-        # save embeddings
-        embeddings = out["embeddings_4"].mean(dim=1)
-        self.embeddings.append(embeddings.detach().cpu())
+        if self.save_embeddings:
+            # save embeddings
+            embeddings = out["embeddings_4"].mean(dim=1)
+            self.embeddings.append(embeddings.detach().cpu())
 
         # RNA
         rna_preds = out["rna_logits"].argmax(dim=-1)
@@ -291,10 +295,11 @@ class BulkRNACNVBertModel(L.LightningModule):
     # ------------------------------------------------
 
     def on_test_epoch_end(self):
-        all_embeddings = torch.concat(self.embeddings, dim=0)
-        torch.save(all_embeddings, "test_embeddings.pt")
+        if self.save_embeddings:
+            all_embeddings = torch.concat(self.embeddings, dim=0)
+            torch.save(all_embeddings, "test_embeddings.pt")
 
-        self.embeddings.clear()
+            self.embeddings.clear()
 
     def predict_step(self, batch, batch_idx):
         rna_input_ids = batch["rna_input_ids"]

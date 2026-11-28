@@ -34,7 +34,7 @@ datamodule = DrugCellLineDataModule(
 model = BulkRNACNVBertDrugModel(
     lr=1e-4,
     backbone_checkpoint="checkpoints/phase2-cnv-gdsc/best_f1_rna_gdsc_epoch=48_rna_GDSC_F1=0.2740.ckpt",
-    num_cross_attention_layers=2,
+    num_cross_attention_layers=4,
     use_v2=True,
 )
 

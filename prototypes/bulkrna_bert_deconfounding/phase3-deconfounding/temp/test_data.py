@@ -1,6 +1,11 @@
 import torch
+from collections import Counter
 
 
-ds = torch.load("prototypes/bulkrna_bert_deconfounding/phase2-cnv/data/test_dataset.pt")
+a = torch.load(
+    "prototypes/bulkrna_bert_deconfounding/phase3-deconfounding/all_data/train_dataset.pt"
+)
 
-ds["rna_masked_indices"][0]
+a.keys()
+
+Counter(a["dataset_labels"].tolist())
